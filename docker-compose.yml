@@ -1,0 +1,12 @@
+services:
+  bot:
+    build: .
+    container_name: twitch-hltb-bot
+    env_file:
+      - .env
+    environment:
+      CACHE_FILE: /data/cache.db
+      MANUAL_TIMES_FILE: /app/manual_times.json
+    volumes:
+      - ./data:/data
+    restart: unless-stopped

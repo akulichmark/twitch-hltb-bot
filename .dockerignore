@@ -1,0 +1,7 @@
+.env
+.git
+data
+*.db*
+/twitch-hltb-bot
+*.log
+*.md
