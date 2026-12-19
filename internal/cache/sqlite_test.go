@@ -54,6 +54,22 @@ func TestStoreHitMissAndAlias(t *testing.T) {
 		t.Fatalf("alias: %+v", alias)
 	}
 
+	titles, err := store.KnownTitles(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(titles) == 0 || titles[0] != "Elden Ring" {
+		t.Fatalf("known titles: %v", titles)
+	}
+
+	byTitle, found, err := store.GetByTitle(ctx, "elden ring")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !found || byTitle.Key != "hltb:1" {
+		t.Fatalf("get by title: %+v found=%v", byTitle, found)
+	}
+
 	if err := store.SaveMiss(ctx, "q:no such game"); err != nil {
 		t.Fatal(err)
 	}

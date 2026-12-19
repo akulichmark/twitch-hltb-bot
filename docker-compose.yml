@@ -6,7 +6,8 @@ services:
       - .env
     environment:
       CACHE_FILE: /data/cache.db
-      MANUAL_TIMES_FILE: /app/manual_times.json
+      MANUAL_TIMES_FILE: /app/internal/manual/manual_times.json
+      ALIASES_FILE: /app/internal/aliases/aliases.json
     volumes:
       - ./data:/data
     restart: unless-stopped

@@ -23,6 +23,7 @@ type Config struct {
 	HLTBMinSim   float64
 	Ignored      map[string]struct{}
 	ManualTimes  string
+	AliasesFile  string
 	CacheFile    string
 }
 
@@ -56,7 +57,8 @@ func Load() Config {
 			"Talk Shows & Podcasts": {},
 			"Games + Demos":         {},
 		},
-		ManualTimes: envOr("MANUAL_TIMES_FILE", "manual_times.json"),
+		ManualTimes: existingFile(envOr("MANUAL_TIMES_FILE", "internal/manual/manual_times.json")),
+		AliasesFile: existingFile(envOr("ALIASES_FILE", "internal/aliases/aliases.json")),
 		CacheFile:   envOr("CACHE_FILE", "cache.db"),
 	}
 }
@@ -87,6 +89,33 @@ func loadDotEnv() {
 
 func normalizeNick(value string) string {
 	return strings.ToLower(strings.TrimSpace(strings.TrimPrefix(value, "#")))
+}
+
+func existingFile(path string) string {
+	path = strings.TrimSpace(path)
+	if path == "" || filepath.IsAbs(path) {
+		return path
+	}
+	if _, err := os.Stat(path); err == nil {
+		return path
+	}
+
+	dir, err := os.Getwd()
+	if err != nil {
+		return path
+	}
+	for i := 0; i < 6; i++ {
+		candidate := filepath.Join(dir, path)
+		if _, err := os.Stat(candidate); err == nil {
+			return candidate
+		}
+		parent := filepath.Dir(dir)
+		if parent == dir {
+			break
+		}
+		dir = parent
+	}
+	return path
 }
 
 func envOr(key, fallback string) string {

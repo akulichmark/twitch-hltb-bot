@@ -26,7 +26,15 @@ func main() {
 	}
 	defer lookupService.Close()
 
-	app := bot.New(cfg, twitch.NewAPI(&cfg), lookupService)
+	api := twitch.NewAPI(&cfg)
+	lookupService.UseAPI(api)
+	app := bot.New(cfg, api, lookupService)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	if err := lookupService.RefreshTopGames(ctx); err != nil {
+		log.Printf("Топ игр Twitch: %v", err)
+	}
 
 	if len(os.Args) > 1 && os.Args[1] == "-check" {
 		query := strings.TrimSpace(strings.Join(os.Args[2:], " "))
@@ -36,21 +44,25 @@ func main() {
 		return
 	}
 
-	ctx, cancel := context.WithCancel(context.Background())
-	defer cancel()
 	if err := lookupService.Cleanup(ctx); err != nil {
 		log.Printf("Очистка кэша: %v", err)
 	}
 	go func() {
-		ticker := time.NewTicker(1 * time.Hour)
-		defer ticker.Stop()
+		cleanupTicker := time.NewTicker(1 * time.Hour)
+		titlesTicker := time.NewTicker(24 * time.Hour)
+		defer cleanupTicker.Stop()
+		defer titlesTicker.Stop()
 		for {
 			select {
 			case <-ctx.Done():
 				return
-			case <-ticker.C:
+			case <-cleanupTicker.C:
 				if err := lookupService.Cleanup(ctx); err != nil {
 					log.Printf("Очистка кэша: %v", err)
+				}
+			case <-titlesTicker.C:
+				if err := lookupService.RefreshTopGames(ctx); err != nil {
+					log.Printf("Топ игр Twitch: %v", err)
 				}
 			}
 		}

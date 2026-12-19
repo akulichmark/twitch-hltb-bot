@@ -26,14 +26,19 @@ func Parse(name string) GameQuery {
 	query := GameQuery{Raw: raw, Clean: raw}
 
 	if match := yearPattern.FindStringSubmatch(raw); len(match) == 2 {
-		query.Year = Atoi(match[1])
+		if year := Atoi(match[1]); isReleaseYear(year) {
+			query.Year = year
+		}
 	}
 
 	lower := strings.ToLower(raw)
 	query.Original = strings.Contains(lower, "original") || strings.Contains(lower, "classic")
 	query.Remake = strings.Contains(lower, "remake") || strings.Contains(lower, "remaster")
 
-	clean := yearPattern.ReplaceAllString(raw, " ")
+	clean := raw
+	if query.Year > 0 {
+		clean = yearPattern.ReplaceAllString(clean, " ")
+	}
 	clean = editionPattern.ReplaceAllString(clean, " ")
 	clean = strings.NewReplacer("(", " ", ")", " ", "[", " ", "]", " ", ":", " ", "-", " ").Replace(clean)
 	clean = spacePattern.ReplaceAllString(clean, " ")
@@ -56,6 +61,13 @@ func (q GameQuery) CacheKey() string {
 		return key + "|remake"
 	}
 	return key
+}
+
+func isReleaseYear(year int) bool {
+	if year < 1970 {
+		return false
+	}
+	return year <= time.Now().UTC().Year()+1
 }
 
 func ReleaseYear(unix int64) int {

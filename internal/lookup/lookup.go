@@ -1,4 +1,4 @@
-// Package lookup собирает ответ бота: ручные значения, SQLite-кэш, HLTB и запасной IGDB.
+// Package lookup собирает ответ бота: ручные значения, алиасы, SQLite-кэш, HLTB и запасной IGDB.
 package lookup
 
 import (
@@ -10,12 +10,14 @@ import (
 	"time"
 
 	"golang.org/x/sync/singleflight"
+	"twitch-hltb-bot/internal/aliases"
 	"twitch-hltb-bot/internal/cache"
 	"twitch-hltb-bot/internal/config"
 	"twitch-hltb-bot/internal/hltb"
 	"twitch-hltb-bot/internal/igdb"
 	"twitch-hltb-bot/internal/manual"
 	"twitch-hltb-bot/internal/query"
+	"twitch-hltb-bot/internal/twitch"
 )
 
 const (
@@ -24,12 +26,14 @@ const (
 )
 
 type Service struct {
-	cfg    config.Config
-	igdb   *igdb.Client
-	hltb   *hltb.Client
-	cache  *cache.Store
-	manual *manual.Times
-	group  singleflight.Group
+	cfg     config.Config
+	igdb    *igdb.Client
+	hltb    *hltb.Client
+	cache   *cache.Store
+	manual  *manual.Times
+	aliases *aliases.Map
+	api     *twitch.API
+	group   singleflight.Group
 }
 
 func New(cfg config.Config) (*Service, error) {
@@ -38,12 +42,19 @@ func New(cfg config.Config) (*Service, error) {
 	if err != nil {
 		return nil, err
 	}
+	aliasMap, err := aliases.Load(cfg.AliasesFile)
+	if err != nil {
+		log.Printf("Алиасы: %v", err)
+	} else {
+		log.Printf("Загружено алиасов: %d", aliasMap.Len())
+	}
 	return &Service{
-		cfg:    cfg,
-		igdb:   igdb.New(cfg.ClientID, cfg.ClientSecret),
-		hltb:   hltb.New(),
-		cache:  store,
-		manual: manual.New(cfg.ManualTimes),
+		cfg:     cfg,
+		igdb:    igdb.New(cfg.ClientID, cfg.ClientSecret),
+		hltb:    hltb.New(),
+		cache:   store,
+		manual:  manual.New(cfg.ManualTimes),
+		aliases: aliasMap,
 	}, nil
 }
 
@@ -56,6 +67,32 @@ func (s *Service) Close() error {
 
 func (s *Service) Cleanup(ctx context.Context) error {
 	return s.cache.Cleanup(ctx)
+}
+
+func (s *Service) UseAPI(api *twitch.API) {
+	s.api = api
+}
+
+func (s *Service) RefreshTopGames(ctx context.Context) error {
+	if s.api == nil {
+		return nil
+	}
+	games, err := s.api.TopGames(500)
+	if err != nil {
+		return err
+	}
+	titles := make([]string, 0, len(games))
+	for _, game := range games {
+		if _, ignored := s.cfg.Ignored[game.GameName]; ignored {
+			continue
+		}
+		titles = append(titles, game.GameName)
+	}
+	if err := s.cache.SaveKnownTitles(ctx, titles); err != nil {
+		return err
+	}
+	log.Printf("Словарь названий обновлён: %d игр из топа Twitch", len(titles))
+	return nil
 }
 
 func (s *Service) Message(gameID, gameName string) string {
@@ -82,9 +119,10 @@ func (s *Service) lookup(gameID, gameName string) (string, bool) {
 	userQuery := gameID == ""
 	if userQuery {
 		norm := cache.NormalizeQuery(gameName)
-		if cache.IsGarbage(norm) {
+		if cache.IsGarbage(norm) && !s.aliases.Has(gameName) {
 			return NotFoundReply, true
 		}
+		gameName = s.applyAlias(gameName)
 	}
 
 	parsed := query.Parse(gameName)
@@ -95,9 +133,15 @@ func (s *Service) lookup(gameID, gameName string) (string, bool) {
 		log.Printf("Кэш: %v", err)
 	} else if cached.FoundInCache {
 		if cached.IsMiss {
-			return NotFoundReply, true
+			if gameID != "" {
+				return NotFoundReply, true
+			}
+			if _, ok := s.correctTitle(ctx, parsed.Clean); !ok {
+				return NotFoundReply, true
+			}
+		} else {
+			return formatGame(cached.Game), true
 		}
-		return formatGame(cached.Game), true
 	}
 
 	type lookupOutcome struct {
@@ -116,13 +160,36 @@ func (s *Service) lookup(gameID, gameName string) (string, bool) {
 func (s *Service) lookupRemote(ctx context.Context, gameID, gameName string, parsed query.GameQuery, queryKey string) string {
 	if cached, err := s.cache.Get(ctx, queryKey); err == nil && cached.FoundInCache {
 		if cached.IsMiss {
-			return NotFoundReply
+			if gameID != "" {
+				return NotFoundReply
+			}
+			if _, ok := s.correctTitle(ctx, parsed.Clean); !ok {
+				return NotFoundReply
+			}
+		} else {
+			return formatGame(cached.Game)
 		}
-		return formatGame(cached.Game)
+	}
+
+	searchName := parsed.Raw
+	if gameID == "" {
+		if corrected, ok := s.correctTitle(ctx, parsed.Clean); ok && !strings.EqualFold(corrected, parsed.Clean) {
+			log.Printf("Исправление запроса %q -> %q", parsed.Raw, corrected)
+			if game, found, err := s.cache.GetByTitle(ctx, corrected); err != nil {
+				log.Printf("Кэш: %v", err)
+			} else if found {
+				s.saveHit(ctx, game, 0, queryKey)
+				return formatGame(game)
+			}
+			searchName = corrected
+			if parsed.Year > 0 {
+				searchName = fmt.Sprintf("%s (%d)", corrected, parsed.Year)
+			}
+		}
 	}
 
 	hltbFailed := false
-	match, found, err := s.hltb.Search(parsed.Raw, s.cfg.HLTBMinSim)
+	match, found, err := s.hltb.Search(searchName, s.cfg.HLTBMinSim)
 	if err != nil {
 		hltbFailed = true
 		log.Printf("HLTB: %v", err)
@@ -139,6 +206,25 @@ func (s *Service) lookupRemote(ctx context.Context, gameID, gameName string, par
 		return formatGame(game)
 	}
 
+	if searchName != parsed.Raw {
+		match, found, err = s.hltb.Search(parsed.Raw, s.cfg.HLTBMinSim)
+		if err != nil {
+			hltbFailed = true
+			log.Printf("HLTB: %v", err)
+		} else if found {
+			game := cache.Game{
+				Key:       hltbGameKey(match),
+				Title:     match.Name,
+				Year:      firstYear(match.Year, parsed.Year),
+				MainStory: match.Hours,
+				HasTime:   match.HasTime,
+				Source:    "hltb",
+			}
+			s.saveHit(ctx, game, 0, queryAliases(queryKey, gameID, parsed, game)...)
+			return formatGame(game)
+		}
+	}
+
 	if game, ok := s.lookupIGDB(gameID, gameName, parsed); ok {
 		s.saveHit(ctx, game, igdbHitTTL, queryAliases(queryKey, gameID, parsed, game)...)
 		return formatGame(game)
@@ -150,6 +236,25 @@ func (s *Service) lookupRemote(ctx context.Context, gameID, gameName string, par
 		}
 	}
 	return NotFoundReply
+}
+
+func (s *Service) correctTitle(ctx context.Context, clean string) (string, bool) {
+	titles, err := s.cache.KnownTitles(ctx)
+	if err != nil {
+		log.Printf("Кэш: %v", err)
+		return "", false
+	}
+	return query.FindBestTitleMatch(clean, titles)
+}
+
+func (s *Service) applyAlias(gameName string) string {
+	if s.aliases == nil {
+		return gameName
+	}
+	if title, ok := s.aliases.Lookup(gameName); ok {
+		return title
+	}
+	return gameName
 }
 
 func (s *Service) lookupIGDB(gameID, gameName string, parsed query.GameQuery) (cache.Game, bool) {

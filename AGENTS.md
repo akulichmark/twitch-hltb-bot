@@ -13,10 +13,12 @@ Twitch chat bot written in Go. Viewers type `!hltb` or `!hltb <game>` and the bo
 
 Lookup order:
 
-1. `manual_times.json`
-2. SQLite cache
-3. HowLongToBeat
-4. IGDB, only if `TWITCH_CLIENT_SECRET` is set
+1. `internal/manual/manual_times.json`
+2. short aliases from `internal/aliases/aliases.json` such as `re4` and `bg3`
+3. SQLite cache
+4. fuzzy match against `games` + Twitch top titles
+5. HowLongToBeat
+6. IGDB, only if `TWITCH_CLIENT_SECRET` is set
 
 HLTB is the preferred source. IGDB is a fallback.
 
@@ -108,10 +110,12 @@ After behavior changes, rebuild the container.
 
 Порядок поиска:
 
-1. `manual_times.json`
-2. SQLite-кэш
-3. HowLongToBeat
-4. IGDB, только если задан `TWITCH_CLIENT_SECRET`
+1. `internal/manual/manual_times.json`
+2. короткие алиасы из `internal/aliases/aliases.json` вроде `re4` и `bg3`
+3. SQLite-кэш
+4. нечёткий поиск по `games` и топу Twitch
+5. HowLongToBeat
+6. IGDB, только если задан `TWITCH_CLIENT_SECRET`
 
 Основной источник — HLTB. IGDB используется как запасной вариант.
 

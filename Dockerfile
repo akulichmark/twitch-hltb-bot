@@ -9,9 +9,11 @@ FROM alpine:3.21
 RUN apk add --no-cache ca-certificates tzdata
 WORKDIR /app
 COPY --from=build /out/twitch-hltb-bot .
-COPY manual_times.json .
+COPY internal/manual/manual_times.json ./internal/manual/manual_times.json
+COPY internal/aliases/aliases.json ./internal/aliases/aliases.json
 ENV CACHE_FILE=/data/cache.db
-ENV MANUAL_TIMES_FILE=/app/manual_times.json
+ENV MANUAL_TIMES_FILE=/app/internal/manual/manual_times.json
+ENV ALIASES_FILE=/app/internal/aliases/aliases.json
 RUN mkdir -p /data
 VOLUME /data
 CMD ["./twitch-hltb-bot"]

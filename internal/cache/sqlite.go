@@ -97,6 +97,10 @@ func New(dbPath string, hitTTL, missTTL time.Duration, maxMisses int) (*Store, e
 		last_used_at INTEGER NOT NULL
 	);
 
+	CREATE TABLE IF NOT EXISTS known_titles (
+		title TEXT PRIMARY KEY
+	);
+
 	CREATE INDEX IF NOT EXISTS idx_qc_expires ON query_cache(expires_at);
 	CREATE INDEX IF NOT EXISTS idx_qc_misses  ON query_cache(last_used_at) WHERE game_key IS NULL;
 	`
@@ -204,6 +208,12 @@ func (s *Store) SaveHitTTL(ctx context.Context, g Game, ttl time.Duration, alias
 	}
 	defer tx.Rollback()
 
+	if strings.TrimSpace(g.Title) != "" {
+		if _, err = tx.ExecContext(ctx, `INSERT INTO known_titles (title) VALUES (?) ON CONFLICT(title) DO NOTHING`, g.Title); err != nil {
+			return err
+		}
+	}
+
 	_, err = tx.ExecContext(ctx, `
 		INSERT INTO games (game_key, title, year, main_story, has_time, source, url, expires_at)
 		VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -253,6 +263,72 @@ func (s *Store) SaveMiss(ctx context.Context, queryKey string) error {
 			last_used_at = excluded.last_used_at
 	`, queryKey, exp, now.Unix())
 	return err
+}
+
+func (s *Store) GetByTitle(ctx context.Context, title string) (Game, bool, error) {
+	now := time.Now().Unix()
+	row := s.db.QueryRowContext(ctx, `
+		SELECT game_key, title, year, main_story, has_time, source, url
+		FROM games
+		WHERE lower(title) = lower(?) AND expires_at > ?
+		ORDER BY expires_at DESC
+		LIMIT 1
+	`, strings.TrimSpace(title), now)
+
+	var game Game
+	var hasTime int
+	err := row.Scan(&game.Key, &game.Title, &game.Year, &game.MainStory, &hasTime, &game.Source, &game.URL)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Game{}, false, nil
+	}
+	if err != nil {
+		return Game{}, false, err
+	}
+	game.HasTime = hasTime == 1
+	return game, true, nil
+}
+
+func (s *Store) KnownTitles(ctx context.Context) ([]string, error) {
+	rows, err := s.db.QueryContext(ctx, `
+		SELECT title FROM known_titles
+		UNION
+		SELECT title FROM games WHERE expires_at > ?
+	`, time.Now().Unix())
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+
+	titles := make([]string, 0)
+	for rows.Next() {
+		var title string
+		if err := rows.Scan(&title); err != nil {
+			return nil, err
+		}
+		if strings.TrimSpace(title) != "" {
+			titles = append(titles, title)
+		}
+	}
+	return titles, rows.Err()
+}
+
+func (s *Store) SaveKnownTitles(ctx context.Context, titles []string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+
+	for _, title := range titles {
+		title = strings.TrimSpace(title)
+		if title == "" {
+			continue
+		}
+		if _, err := tx.ExecContext(ctx, `INSERT INTO known_titles (title) VALUES (?) ON CONFLICT(title) DO NOTHING`, title); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }
 
 func (s *Store) Cleanup(ctx context.Context) error {

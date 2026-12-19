@@ -79,6 +79,56 @@ func (t *API) CurrentChannel() (ChannelInfo, error) {
 	}, nil
 }
 
+func (t *API) TopGames(limit int) ([]ChannelInfo, error) {
+	if limit <= 0 {
+		limit = 500
+	}
+
+	games := make([]ChannelInfo, 0, limit)
+	cursor := ""
+	for len(games) < limit {
+		first := 100
+		if remain := limit - len(games); remain < first {
+			first = remain
+		}
+		values := url.Values{"first": {fmt.Sprintf("%d", first)}}
+		if cursor != "" {
+			values.Set("after", cursor)
+		}
+
+		var payload struct {
+			Data []struct {
+				ID   string `json:"id"`
+				Name string `json:"name"`
+			} `json:"data"`
+			Pagination struct {
+				Cursor string `json:"cursor"`
+			} `json:"pagination"`
+		}
+		if err := t.getJSON("/helix/games/top", values, &payload); err != nil {
+			return games, err
+		}
+		if len(payload.Data) == 0 {
+			break
+		}
+		for _, item := range payload.Data {
+			name := strings.TrimSpace(item.Name)
+			if name == "" {
+				continue
+			}
+			games = append(games, ChannelInfo{GameID: strings.TrimSpace(item.ID), GameName: name})
+			if len(games) >= limit {
+				break
+			}
+		}
+		if payload.Pagination.Cursor == "" {
+			break
+		}
+		cursor = payload.Pagination.Cursor
+	}
+	return games, nil
+}
+
 func (t *API) RefreshUserToken() error {
 	if t.cfg.ClientID == "" || t.cfg.ClientSecret == "" || t.cfg.RefreshToken == "" {
 		return fmt.Errorf("для обновления токена нужны TWITCH_CLIENT_ID, TWITCH_CLIENT_SECRET и TWITCH_REFRESH_TOKEN")

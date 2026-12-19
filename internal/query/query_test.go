@@ -8,3 +8,10 @@ func TestParseYear(t *testing.T) {
 		t.Fatalf("got %+v", got)
 	}
 }
+
+func TestParseKeepsTitleYear(t *testing.T) {
+	got := Parse("Cyberpunk 2077")
+	if got.Clean != "Cyberpunk 2077" || got.Year != 0 {
+		t.Fatalf("got %+v", got)
+	}
+}

@@ -4,6 +4,7 @@
 
 - `!hltb` — текущая категория стрима
 - `!hltb Elden Ring` — поиск по названию
+- `!hltb re4` или `!hltb бг3` — поиск по короткому алиасу из `internal/aliases/aliases.json`
 - `!hltb Resident Evil 2 (1998)` — поиск с годом
 
 В чат уходит только информация о прохождении. Ошибки токена и прочие служебные сообщения пишутся в лог.
@@ -21,6 +22,7 @@ internal/cache/       SQLite-кэш
 internal/query/       разбор названия игры
 internal/config/      настройки из .env
 internal/manual/      ручные значения из manual_times.json
+internal/aliases/     короткие названия из aliases.json
 ```
 
 Код приложения лежит в `internal/`, чтобы пакеты нельзя было импортировать извне. Так рекомендует [официальная схема Go-модулей](https://go.dev/doc/modules/layout) для сервисов.
@@ -89,11 +91,22 @@ go build -o twitch-hltb-bot ./cmd/bot
 
 ## Ручные значения
 
-Если для редкой игры нужно задать часы вручную, добавь запись в `manual_times.json`:
+Если для редкой игры нужно задать часы вручную, добавь запись в `internal/manual/manual_times.json`:
 
 ```json
 {
   "Some Rare Game": 12.5
+}
+```
+
+## Алиасы
+
+Короткие названия и сленг лежат в `internal/aliases/aliases.json`. Ключи хранятся без пробелов и знаков, поэтому `gta5` и `gta 5` попадают в одну игру.
+
+```json
+{
+  "bg3": "Baldur's Gate 3",
+  "бг3": "Baldur's Gate 3"
 }
 ```
 
@@ -105,6 +118,7 @@ A Twitch chat bot. The `!hltb` command replies with Main Story completion time.
 
 - `!hltb` — current stream category
 - `!hltb Elden Ring` — search by title
+- `!hltb re4` or `!hltb бг3` — search by a short alias from `internal/aliases/aliases.json`
 - `!hltb Resident Evil 2 (1998)` — search with a year
 
 Chat only receives playtime information. Token errors and other internal messages stay in the logs.
@@ -122,6 +136,7 @@ internal/cache/       SQLite cache
 internal/query/       game title parsing
 internal/config/      settings from .env
 internal/manual/      manual values from manual_times.json
+internal/aliases/     short titles from aliases.json
 ```
 
 Application code lives in `internal/` so the packages cannot be imported from outside the module. This follows the [official Go module layout](https://go.dev/doc/modules/layout) for services.
@@ -190,10 +205,21 @@ go build -o twitch-hltb-bot ./cmd/bot
 
 ## Manual times
 
-If a rare game needs a manual hour value, add it to `manual_times.json`:
+If a rare game needs a manual hour value, add it to `internal/manual/manual_times.json`:
 
 ```json
 {
   "Some Rare Game": 12.5
+}
+```
+
+## Aliases
+
+Short titles and chat slang live in `internal/aliases/aliases.json`. Keys are stored without spaces or punctuation, so `gta5` and `gta 5` resolve to the same game.
+
+```json
+{
+  "bg3": "Baldur's Gate 3",
+  "бг3": "Baldur's Gate 3"
 }
 ```

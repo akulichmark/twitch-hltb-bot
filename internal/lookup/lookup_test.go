@@ -1,6 +1,7 @@
 package lookup
 
 import (
+	"context"
 	"path/filepath"
 	"strings"
 	"testing"
@@ -74,6 +75,50 @@ func TestLookupPrefersHLTBHours(t *testing.T) {
 	}
 	if strings.Contains(got, "37") {
 		t.Fatalf("still using IGDB hours: %q", got)
+	}
+}
+
+func TestLookupCorrectsTypoAndCompactTitle(t *testing.T) {
+	svc := testLookup(t)
+	if err := svc.cache.SaveKnownTitles(context.Background(), []string{"Balatro", "Elden Ring"}); err != nil {
+		t.Fatal(err)
+	}
+
+	got := svc.Message("", "blatro")
+	if !strings.Contains(got, "Balatro") {
+		t.Fatalf("typo was not corrected: %q", got)
+	}
+
+	got = svc.Message("", "eldenring")
+	if !strings.Contains(got, "Elden Ring") {
+		t.Fatalf("compact title was not corrected: %q", got)
+	}
+}
+
+func TestLookupShortAlias(t *testing.T) {
+	svc := testLookup(t)
+	got := svc.Message("", "re4")
+	if !strings.Contains(got, "Resident Evil 4") {
+		t.Fatalf("alias was not applied: %q", got)
+	}
+}
+
+func TestApplyAliasCompactAndCyrillic(t *testing.T) {
+	svc := testLookup(t)
+	if got := svc.applyAlias("gta 5"); got != "Grand Theft Auto V" {
+		t.Fatalf("gta 5: got %q", got)
+	}
+	if got := svc.applyAlias("бг3"); got != "Baldur's Gate 3" {
+		t.Fatalf("бг3: got %q", got)
+	}
+	if got := svc.applyAlias("рдр2"); got != "Red Dead Redemption 2" {
+		t.Fatalf("рдр2: got %q", got)
+	}
+	if got := svc.applyAlias("тлоу"); got != "The Last of Us" {
+		t.Fatalf("тлоу: got %q", got)
+	}
+	if got := svc.applyAlias("cp2077"); got != "Cyberpunk 2077" {
+		t.Fatalf("cp2077: got %q", got)
 	}
 }
 
