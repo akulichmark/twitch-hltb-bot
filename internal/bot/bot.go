@@ -132,6 +132,12 @@ func (b *Bot) handleLine(conn *websocket.Conn, line string) {
 }
 
 func (b *Bot) replyToCommand(conn *websocket.Conn, msg chatMessage) {
+	defer func() {
+		if rec := recover(); rec != nil {
+			log.Printf("Сбой обработки команды от %s: %v", msg.Sender, rec)
+		}
+	}()
+
 	log.Printf("Команда %s от %s", b.cfg.Command, msg.Sender)
 
 	reply := lookup.NotFoundReply
